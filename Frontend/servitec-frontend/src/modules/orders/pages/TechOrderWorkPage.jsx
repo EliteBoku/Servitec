@@ -13,6 +13,7 @@ import { ordersApi } from '../../../api/ordersApi';
 import { diagnosticsApi } from '../../../api/diagnosticsApi';
 import { budgetsApi } from '../../../api/budgetsApi';
 import { executionApi } from '../../../api/executionApi';
+import { closuresApi } from '../../../api/closuresApi';
 import { extractApiError } from '../../../api/httpClient';
 import { formatDateTime } from '../../../shared/utils/formatters';
 import StatusBadge from '../../../shared/components/StatusBadge';
@@ -25,6 +26,8 @@ import CreateComplementaryForm from '../../budgets/components/CreateComplementar
 import TechnicalEvaluationForm from '../../budgets/components/TechnicalEvaluationForm';
 import ClientBudgetDecisionCard from '../../budgets/components/ClientBudgetDecisionCard';
 import ExecutionControlPanel from '../../execution/components/ExecutionControlPanel';
+import TechServiceClosureForm from '../../closures/components/TechServiceClosureForm';
+import ClosureReadOnlyCard from '../../closures/components/ClosureReadOnlyCard';
 
 export default function TechOrderWorkPage() {
   const params = useParams();
@@ -46,6 +49,7 @@ export default function TechOrderWorkPage() {
   const [timeSummary, setTimeSummary] = useState(null);
   const [evaluations, setEvaluations] = useState([]);
   const [authorizations, setAuthorizations] = useState([]);
+  const [closure, setClosure] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [errorInfo, setErrorInfo] = useState(null);
@@ -68,6 +72,7 @@ export default function TechOrderWorkPage() {
         timeData,
         evalsData,
         authsData,
+        closureData,
       ] = await Promise.all([
         ordersApi.consultarDetalleOrden(idOrden),
         diagnosticsApi.consultarDiagnosticoPorOrden(idOrden),
@@ -75,6 +80,7 @@ export default function TechOrderWorkPage() {
         executionApi.consultarResumenTiempo(idOrden),
         budgetsApi.listarEvaluacionesPorOrden(idOrden),
         budgetsApi.listarAutorizacionesPorOrden(idOrden),
+        closuresApi.consultarCierrePorOrden(idOrden),
       ]);
       setOrder(ordenData);
       setDiagnostic(diagData);
@@ -82,6 +88,7 @@ export default function TechOrderWorkPage() {
       setTimeSummary(timeData);
       setEvaluations(evalsData);
       setAuthorizations(authsData);
+      setClosure(closureData);
     } catch (err) {
       setErrorInfo(
         extractApiError(
@@ -391,6 +398,26 @@ export default function TechOrderWorkPage() {
           onTimeUpdated={handleTimeUpdated}
         />
       )}
+
+      {/* 3.5. Cierre Técnico del Servicio (CV-08) */}
+      {order.estadoOperativo === 'EN_EJECUCION' && !closure && (
+        <TechServiceClosureForm
+          order={order}
+          budgets={budgets}
+          onClosureCompleted={(cierreCreado) => {
+            setClosure(cierreCreado);
+            setOrder((prev) =>
+              prev ? { ...prev, estadoOperativo: 'FINALIZADO' } : prev
+            );
+            setSuccessMessage(
+              'Servicio finalizado y cierre técnico registrado correctamente.'
+            );
+            cargarExpedienteTecnico();
+          }}
+        />
+      )}
+
+      {closure && <ClosureReadOnlyCard closure={closure} />}
 
       {/* 4. Evaluación Técnica cuando el Cliente rechaza un Presupuesto Complementario (CV-07 / RN-09) */}
       {order.estadoOperativo === 'PAUSADA' &&

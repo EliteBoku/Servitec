@@ -13,6 +13,7 @@ import {
 import { ordersApi } from '../../../api/ordersApi';
 import { diagnosticsApi } from '../../../api/diagnosticsApi';
 import { budgetsApi } from '../../../api/budgetsApi';
+import { closuresApi } from '../../../api/closuresApi';
 import { extractApiError } from '../../../api/httpClient';
 import { formatDateTime } from '../../../shared/utils/formatters';
 import StatusBadge from '../../../shared/components/StatusBadge';
@@ -20,14 +21,26 @@ import AlertBanner from '../../../shared/components/AlertBanner';
 import OrderTimelineModal from '../components/OrderTimelineModal';
 import DiagnosticReadOnlyCard from '../../diagnostics/components/DiagnosticReadOnlyCard';
 import ClientBudgetDecisionCard from '../../budgets/components/ClientBudgetDecisionCard';
+import SettlementReadOnlyView from '../../closures/components/SettlementReadOnlyView';
 
 export default function ClientOrderDetailPage() {
-  const { idOrden } = useParams();
+  const params = useParams();
   const navigate = useNavigate();
+
+  const rawOrderId = params.idOrden ?? params.id;
+  const isValidOrderId =
+    rawOrderId !== undefined &&
+    rawOrderId !== null &&
+    rawOrderId !== 'undefined' &&
+    rawOrderId !== 'null' &&
+    !isNaN(Number(rawOrderId));
+
+  const idOrden = isValidOrderId ? Number(rawOrderId) : null;
 
   const [order, setOrder] = useState(null);
   const [diagnostic, setDiagnostic] = useState(null);
   const [budgets, setBudgets] = useState([]);
+  const [settlement, setSettlement] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const [errorInfo, setErrorInfo] = useState(null);
@@ -35,17 +48,25 @@ export default function ClientOrderDetailPage() {
   const [isTimelineOpen, setIsTimelineOpen] = useState(false);
 
   const cargarDetalleCliente = useCallback(async () => {
+    if (!idOrden) {
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setErrorInfo(null);
     try {
-      const [ordenData, diagData, budgetsData] = await Promise.all([
-        ordersApi.consultarDetalleOrden(idOrden),
-        diagnosticsApi.consultarDiagnosticoPorOrden(idOrden),
-        budgetsApi.listarPresupuestosPorOrden(idOrden),
-      ]);
+      const [ordenData, diagData, budgetsData, settlementData] =
+        await Promise.all([
+          ordersApi.consultarDetalleOrden(idOrden),
+          diagnosticsApi.consultarDiagnosticoPorOrden(idOrden),
+          budgetsApi.listarPresupuestosPorOrden(idOrden),
+          closuresApi.consultarLiquidacionPorOrden(idOrden),
+        ]);
       setOrder(ordenData);
       setDiagnostic(diagData);
       setBudgets(budgetsData);
+      setSettlement(settlementData);
     } catch (err) {
       setErrorInfo(
         extractApiError(err, 'No fue posible consultar el detalle de tu orden.')
@@ -56,8 +77,12 @@ export default function ClientOrderDetailPage() {
   }, [idOrden]);
 
   useEffect(() => {
+    if (!isValidOrderId) {
+      navigate('/cliente/ordenes', { replace: true });
+      return;
+    }
     cargarDetalleCliente();
-  }, [cargarDetalleCliente]);
+  }, [isValidOrderId, cargarDetalleCliente, navigate]);
 
   const handleDecisionRegistered = (presupuestoActualizado, decisionTomada) => {
     setBudgets((prev) =>
@@ -70,7 +95,10 @@ export default function ClientOrderDetailPage() {
     if (presupuestoActualizado.estadoOperativoOrden) {
       setOrder((prev) =>
         prev
-          ? { ...prev, estadoOperativo: presupuestoActualizado.estadoOperativoOrden }
+          ? {
+              ...prev,
+              estadoOperativo: presupuestoActualizado.estadoOperativoOrden,
+            }
           : prev
       );
     }
@@ -103,7 +131,9 @@ export default function ClientOrderDetailPage() {
       <div className="space-y-4">
         <AlertBanner
           type="error"
-          message={errorInfo?.message || 'No se encontró la orden solicitada.'}
+          message={
+            errorInfo?.message || 'No se encontró la orden solicitada.'
+          }
         />
         <button
           type="button"
@@ -134,7 +164,9 @@ export default function ClientOrderDetailPage() {
           {order.estadoOperativo === 'FINALIZADO' && (
             <button
               type="button"
-              onClick={() => navigate(`/cliente/ordenes/${order.idOrden}/resumen`)}
+              onClick={() =>
+                navigate(`/cliente/ordenes/${order.idOrden}/resumen`)
+              }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
             >
               <FileCheck2 className="w-4 h-4" />
@@ -243,6 +275,9 @@ export default function ClientOrderDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Liquidación Económica Informativa si la orden fue Cancelada en Pausa (CV-16) */}
+      {settlement && <SettlementReadOnlyView settlement={settlement} />}
 
       {/* Diagnóstico Técnico en Sitio (si ya fue registrado) */}
       {diagnostic && <DiagnosticReadOnlyCard diagnostic={diagnostic} />}

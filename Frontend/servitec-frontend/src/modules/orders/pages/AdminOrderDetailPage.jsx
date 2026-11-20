@@ -8,11 +8,13 @@ import {
   Wrench,
   History,
   RefreshCw,
+  Ban,
 } from 'lucide-react';
 import { ordersApi } from '../../../api/ordersApi';
 import { diagnosticsApi } from '../../../api/diagnosticsApi';
 import { budgetsApi } from '../../../api/budgetsApi';
 import { executionApi } from '../../../api/executionApi';
+import { closuresApi } from '../../../api/closuresApi';
 import { extractApiError } from '../../../api/httpClient';
 import { formatDateTime } from '../../../shared/utils/formatters';
 import StatusBadge from '../../../shared/components/StatusBadge';
@@ -22,6 +24,9 @@ import DiagnosticReadOnlyCard from '../../diagnostics/components/DiagnosticReadO
 import ExecutionControlPanel from '../../execution/components/ExecutionControlPanel';
 import ClientBudgetDecisionCard from '../../budgets/components/ClientBudgetDecisionCard';
 import AdminRequoteAuthCard from '../../budgets/components/AdminRequoteAuthCard';
+import ClosureReadOnlyCard from '../../closures/components/ClosureReadOnlyCard';
+import AdminCancelOrderModal from '../../closures/components/AdminCancelOrderModal';
+import SettlementReadOnlyView from '../../closures/components/SettlementReadOnlyView';
 
 export default function AdminOrderDetailPage() {
   const params = useParams();
@@ -32,6 +37,7 @@ export default function AdminOrderDetailPage() {
     rawOrderId !== undefined &&
     rawOrderId !== null &&
     rawOrderId !== 'undefined' &&
+    rawOrderId !== 'null' &&
     !isNaN(Number(rawOrderId));
 
   const idOrden = isValidOrderId ? Number(rawOrderId) : null;
@@ -42,14 +48,21 @@ export default function AdminOrderDetailPage() {
   const [timeSummary, setTimeSummary] = useState(null);
   const [evaluations, setEvaluations] = useState([]);
   const [authorizations, setAuthorizations] = useState([]);
+  const [closure, setClosure] = useState(null);
+  const [settlement, setSettlement] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [errorInfo, setErrorInfo] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
   const [isTimelineOpen, setIsTimelineOpen] = useState(false);
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
 
   const cargarExpedienteAdmin = useCallback(async () => {
-    if (!idOrden) return;
+    if (!idOrden) {
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setErrorInfo(null);
     try {
@@ -60,6 +73,8 @@ export default function AdminOrderDetailPage() {
         timeData,
         evalsData,
         authsData,
+        closureData,
+        settlementData,
       ] = await Promise.all([
         ordersApi.consultarDetalleOrden(idOrden),
         diagnosticsApi.consultarDiagnosticoPorOrden(idOrden),
@@ -67,6 +82,8 @@ export default function AdminOrderDetailPage() {
         executionApi.consultarResumenTiempo(idOrden),
         budgetsApi.listarEvaluacionesPorOrden(idOrden),
         budgetsApi.listarAutorizacionesPorOrden(idOrden),
+        closuresApi.consultarCierrePorOrden(idOrden),
+        closuresApi.consultarLiquidacionPorOrden(idOrden),
       ]);
 
       setOrder(ordenData);
@@ -75,6 +92,8 @@ export default function AdminOrderDetailPage() {
       setTimeSummary(timeData);
       setEvaluations(evalsData);
       setAuthorizations(authsData);
+      setClosure(closureData);
+      setSettlement(settlementData);
     } catch (err) {
       setErrorInfo(
         extractApiError(
@@ -131,6 +150,7 @@ export default function AdminOrderDetailPage() {
 
   return (
     <div className="space-y-6">
+      {/* Barra superior */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
@@ -154,6 +174,7 @@ export default function AdminOrderDetailPage() {
           <button
             type="button"
             onClick={cargarExpedienteAdmin}
+            title="Refrescar expediente"
             className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
@@ -197,7 +218,9 @@ export default function AdminOrderDetailPage() {
           <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
             Problema reportado
           </p>
-          <p className="text-sm text-slate-800">{order.descripcionProblema}</p>
+          <p className="text-sm text-slate-800 leading-relaxed">
+            {order.descripcionProblema}
+          </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 rounded-xl p-3.5 text-xs">
@@ -236,14 +259,44 @@ export default function AdminOrderDetailPage() {
         </div>
       </div>
 
-      {/* Diagnóstico */}
+      {/* Acción de Cancelación Administrativa cuando la orden está PAUSADA (CV-16) */}
+      {order.estadoOperativo === 'PAUSADA' && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-rose-900 max-w-2xl">
+            <p className="font-bold">
+              ¿No es viable continuar con la reparación de esta orden pausada? (CV-16)
+            </p>
+            <p className="mt-0.5">
+              Puedes cancelar administrativamente el servicio generando la liquidación económica informativa por el tiempo efectivo y los repuestos utilizados hasta la pausa.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsCancelModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+          >
+            <Ban className="w-4 h-4" />
+            <span>Cancelar orden y generar liquidación</span>
+          </button>
+        </div>
+      )}
+
+      {/* 1. Cierre Técnico o Liquidación por Cancelación */}
+      {closure && <ClosureReadOnlyCard closure={closure} />}
+      {settlement && <SettlementReadOnlyView settlement={settlement} />}
+
+      {/* 2. Diagnóstico Técnico en Sitio */}
       {diagnostic && <DiagnosticReadOnlyCard diagnostic={diagnostic} />}
 
-      {/* Resumen de Tiempos de Ejecución */}
+      {/* 3. Resumen de Tiempos de Ejecución */}
       {timeSummary &&
-        ['PRESUPUESTADO', 'EN_EJECUCION', 'PAUSADA', 'FINALIZADO', 'CANCELADO'].includes(
-          order.estadoOperativo
-        ) && (
+        [
+          'PRESUPUESTADO',
+          'EN_EJECUCION',
+          'PAUSADA',
+          'FINALIZADO',
+          'CANCELADO',
+        ].includes(order.estadoOperativo) && (
           <ExecutionControlPanel
             order={order}
             timeSummary={timeSummary}
@@ -251,7 +304,7 @@ export default function AdminOrderDetailPage() {
           />
         )}
 
-      {/* Evaluaciones Técnicas y Autorización de Nueva Cotización (CV-14) */}
+      {/* 4. Evaluaciones Técnicas y Autorización de Nueva Cotización (CV-14) */}
       {evaluations.length > 0 && (
         <div className="space-y-3">
           <h3 className="text-sm font-bold text-servitec-navy uppercase tracking-wider">
@@ -273,7 +326,7 @@ export default function AdminOrderDetailPage() {
         </div>
       )}
 
-      {/* Historial de Presupuestos */}
+      {/* 5. Historial de Presupuestos */}
       {budgets.length > 0 && (
         <div className="space-y-4">
           <h3 className="text-sm font-bold text-servitec-navy uppercase tracking-wider">
@@ -289,6 +342,25 @@ export default function AdminOrderDetailPage() {
         </div>
       )}
 
+      {/* Modal de Cancelación Administrativa (CV-16) */}
+      <AdminCancelOrderModal
+        isOpen={isCancelModalOpen}
+        onClose={() => setIsCancelModalOpen(false)}
+        order={order}
+        budgets={budgets}
+        onCancelled={(liq) => {
+          setSettlement(liq);
+          setOrder((prev) =>
+            prev ? { ...prev, estadoOperativo: 'CANCELADO' } : prev
+          );
+          setSuccessMessage(
+            'Orden cancelada administrativamente y liquidación económica informativa generada.'
+          );
+          cargarExpedienteAdmin();
+        }}
+      />
+
+      {/* Modal de Historial de Estados */}
       <OrderTimelineModal
         isOpen={isTimelineOpen}
         onClose={() => setIsTimelineOpen(false)}

@@ -27,6 +27,7 @@ import TechAssignedOrdersPage from '../modules/orders/pages/TechAssignedOrdersPa
 import TechOrderWorkPage from '../modules/orders/pages/TechOrderWorkPage';
 
 import ClientOrderDetailPage from '../modules/orders/pages/ClientOrderDetailPage';
+import ClientServiceSummaryPage from '../modules/summary/pages/ClientServiceSummaryPage';
 
 import AdminOrderDetailPage from '../modules/orders/pages/AdminOrderDetailPage';
 
@@ -93,9 +94,12 @@ export default function AppRouter() {
           <Route path="ordenes" element={<ClientOrdersPage />} />
           <Route path="nueva-solicitud" element={<ClientNewOrderPage />} />
           <Route path="ordenes/:idOrden" element={<ClientOrderDetailPage />} />
+          <Route path="ordenes/:idOrden/resumen" element={<ClientServiceSummaryPage />} />
+          <Route path="ordenes/:idOrden/presupuestos/:idPresupuesto" element={<ClientOrderDetailPage />} />
+          <Route path="ordenes/:idOrden/liquidacion" element={<ClientOrderDetailPage />} />
         </Route>
       </Route>
-
+      
       {/* Redirección por defecto */}
       <Route
         path="*"
